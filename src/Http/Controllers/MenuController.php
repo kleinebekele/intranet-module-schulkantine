@@ -263,8 +263,10 @@ class MenuController
     {
         $this->authorizeAdmin($request);
 
-        $season = Season::where('is_active', true)->firstOrFail();
-        if ($this->weekLocked($season, $menu->date)) {
+        // Wie beim Nachtragen: auch in festgeschriebenen Wochen entfernbar, solange
+        // niemand bestellt hat (z. B. nachdem die Bestellungen gelöscht wurden).
+        // Nur vergangene Wochen sind gelaufen.
+        if ($this->weekPast($menu->date)) {
             return $this->redirectToWeek($menu->date)->withErrors(['menu' => $this->lockedMessage()]);
         }
 

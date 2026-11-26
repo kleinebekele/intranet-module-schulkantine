@@ -279,13 +279,19 @@
                                                 @foreach ($catItems as $m)
                                                     <div class="flex items-center justify-between gap-2 rounded-md border border-gray-100 bg-white px-2 py-1 text-sm">
                                                         <span class="min-w-0 text-gray-800">{{ $m->dish->name }}</span>
-                                                        @if ($gesperrt)
-                                                            <span title="Festgeschriebene Woche – nicht mehr änderbar" class="text-gray-300">🔒</span>
-                                                        @elseif ($m->orders_count > 0)
+                                                        @if ($m->orders_count > 0)
                                                             <span title="Bereits bestellt – nicht mehr entfernbar" class="text-gray-300">🔒</span>
-                                                        @elseif ($darfGerichtEntfernen)
+                                                        @elseif ($weekPast || ! $darfGerichtEntfernen)
+                                                            <span title="Festgeschriebene Woche – nicht mehr änderbar" class="text-gray-300">🔒</span>
+                                                        @else
+                                                            {{-- Festgeschriebene Woche: Entfernen (ohne Bestellungen) nur im Modus „Gericht nachtragen". --}}
+                                                            @if ($gesperrt)
+                                                                <span x-show="!nachtragen" title="Festgeschriebene Woche – zum Entfernen „Gericht nachtragen“ öffnen" class="text-gray-300">🔒</span>
+                                                            @endif
                                                             <form method="POST" action="{{ route('module.schulkantine.menus.destroy', $m) }}"
-                                                                  onsubmit="return confirm('Gericht entfernen?')">
+                                                                  @if ($gesperrt) x-show="nachtragen" x-cloak @endif
+                                                                  data-bestaetigen="{{ $m->dish->name }} am {{ $m->date->format('d.m.Y') }} aus dem Speiseplan entfernen?"
+                                                                  data-titel="Gericht entfernen" data-knopf="Entfernen">
                                                                 @csrf @method('DELETE')
                                                                 <button type="submit" title="Entfernen"
                                                                         class="text-gray-400 hover:text-red-600"><x-module-icon name="trash" class="text-sm" /></button>
