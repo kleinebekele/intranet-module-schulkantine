@@ -230,10 +230,9 @@ class ReportController
 
         $zeilen = collect((new LinearExport)->vorschau($season, $year, $month)['zeilen'])
             ->map(function (array $z) {
-                $teile = preg_split('/\s+/u', trim((string) $z['user']->name)) ?: [];
-                $nachname = count($teile) > 1 ? array_pop($teile) : '';
+                [$vorname, $nachname] = self::namensteile((string) $z['user']->name);
 
-                return [$nachname, implode(' ', $teile),
+                return [$nachname, $vorname,
                     (float) ($z['export'] !== null ? $z['export']->betrag : $z['Betrag'])];
             })
             ->sortBy(fn (array $r) => mb_strtolower($r[0].' '.$r[1]))
@@ -284,9 +283,23 @@ class ReportController
      *
      * @return array{0: list<string>, 1: list<list<string|int|float>>}
      */
+    /**
+     * Name in [Vorname, Nachname] – das Intranet speichert nur den vollen Namen,
+     * Nachname ist das letzte Wort.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private static function namensteile(string $name): array
+    {
+        $teile = preg_split('/\s+/u', trim($name)) ?: [];
+        $nachname = count($teile) > 1 ? array_pop($teile) : '';
+
+        return [implode(' ', $teile), $nachname];
+    }
+
     private function exportTabelle(array $report): array
     {
-        $kopf = ['Name', 'E-Mail', 'Haushalt', 'Gruppe',
+        $kopf = ['Nachname', 'Vorname', 'Haushalt Nachname', 'Haushalt Vorname', 'Gruppe',
             'Menü (€)', 'Menü Anzahl', 'OGS (€)', 'OGS Tage',
             'Spontan (€)', 'Spontan Anzahl', 'No-Shows',
             'Summe (€)', 'Bezahlt'];
@@ -294,8 +307,10 @@ class ReportController
         foreach ($report['households'] as $hh) {
             foreach ($hh['members'] as $m) {
                 $l = $m['line'];
+                [$vorname, $nachname] = self::namensteile((string) $m['user']->name);
+                [$hhVorname, $hhNachname] = self::namensteile((string) $hh['name']);
                 $zeilen[] = [
-                    $m['user']->name, (string) $m['user']->email, $hh['name'], $m['group'],
+                    $nachname, $vorname, $hhNachname, $hhVorname, $m['group'],
                     (float) $l['menu_total'], (int) $l['menu_count'],
                     (float) $l['ogs_total'], (int) $l['ogs_days'],
                     (float) $l['spontan_total'], (int) $l['spontan_count'],
@@ -363,14 +378,20 @@ class ReportController
             }
         }
 
-        // Haushalte nach Name, Mitglieder je Haushalt nach Name sortieren.
+        // Haushalte nach Nachname (dann Vorname) aufsteigend, Mitglieder je Haushalt ebenso –
+        // umlaut-tolerant, damit „Ö" bei „O" steht. Gilt für Ansicht und alle Exporte.
+        $schluessel = function (string $name): string {
+            [$vorname, $nachname] = self::namensteile($name);
+
+            return strtr(mb_strtolower($nachname.' '.$vorname), ['ä' => 'a', 'ö' => 'o', 'ü' => 'u', 'ß' => 'ss']);
+        };
         $households = collect($households)
-            ->map(function ($hh) {
-                usort($hh['members'], fn ($a, $b) => strcmp($a['user']->name, $b['user']->name));
+            ->map(function ($hh) use ($schluessel) {
+                usort($hh['members'], fn ($a, $b) => $schluessel($a['user']->name) <=> $schluessel($b['user']->name));
 
                 return $hh;
             })
-            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+            ->sortBy(fn ($hh) => $schluessel((string) $hh['name']))
             ->values()
             ->all();
 
