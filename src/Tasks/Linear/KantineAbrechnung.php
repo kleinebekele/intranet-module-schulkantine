@@ -4,7 +4,9 @@ namespace Intranet\Modules\Schulkantine\Tasks\Linear;
 
 use App\Ekkon\Tasks\EkkonTask;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Mail;
 use Intranet\Modules\Schulkantine\Models\Season;
+use Intranet\Modules\Schulkantine\Support\BuchhaltungsDatei;
 use Intranet\Modules\Schulkantine\Support\LinearExport;
 
 /**
@@ -56,6 +58,13 @@ class KantineAbrechnung extends EkkonTask
             'label' => 'Erst ab Monat (JJJJ-MM)',
             'standard' => '',
             'hilfe' => 'Frühere Monate sendet der Task nie (z. B. solange noch Menü&Serve abrechnet). Leer = keine Grenze.',
+        ],
+        'buchhaltung_mail' => [
+            'typ' => 'text',
+            'label' => 'Abrechnungsdatei an (E-Mail, mehrere mit Komma)',
+            'standard' => '',
+            'hilfe' => 'Nach jeder Übertragung an Linear geht die Excel-Datei für die Buchhaltung (Nachname, Name, '
+                .'Betrag, Vertrag) des Monats an diese Adressen. Leer = keine Mail. Nicht im Probelauf.',
         ],
         'pruefen_monate' => [
             'typ' => 'zahl',
@@ -128,6 +137,9 @@ class KantineAbrechnung extends EkkonTask
             if ($e['gesendet'] > 0 || $e['fehler'] !== []) {
                 $this->benachrichtige('kantine-linear-gesendet', "Mensa {$label} an Linear gesendet", $text, $e);
             }
+            if ($e['gesendet'] > 0) {
+                $this->buchhaltungMailen($season, $year, $month, $label);
+            }
         }
 
         // ── Gegenprüfen: ist das Gesendete in Linear angekommen/abgerechnet? ──
@@ -179,6 +191,38 @@ class KantineAbrechnung extends EkkonTask
         }
 
         return $ergebnis;
+    }
+
+    /**
+     * Abrechnungsdatei des Monats an die Buchhaltung mailen (läuft über den
+     * Ausgangskorb). Nachzügler-Läufe schicken die Datei erneut – dann mit allen
+     * bis dahin übertragenen Zeilen.
+     */
+    private function buchhaltungMailen(Season $season, int $year, int $month, string $label): void
+    {
+        $an = array_values(array_filter(array_map('trim', explode(',', (string) $this->einstellung('buchhaltung_mail'))),
+            fn (string $a) => filter_var($a, FILTER_VALIDATE_EMAIL) !== false));
+        if ($an === []) {
+            return;
+        }
+
+        try {
+            $datei = BuchhaltungsDatei::bauen($season, $year, $month);
+            $text = "Guten Tag,\n\nanbei die Mensa-Abrechnung {$label} für die Buchhaltung: "
+                ."{$datei['zeilen']} Vertragszeilen, zusammen {$this->euro($datei['summe'])} €. "
+                ."Das ist genau das, was an Linear übertragen wurde.\n\nIhr Intranet";
+            Mail::raw($text, function ($m) use ($an, $datei, $label): void {
+                $m->to($an)->subject("Mensa-Abrechnung {$label}");
+                $m->attachData($datei['inhalt'], $datei['name'],
+                    ['mime' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
+                $kopf = $m->getSymfonyMessage()->getHeaders();
+                $kopf->addTextHeader('X-Intranet-Quelle', 'Linear/KantineAbrechnung');
+                $kopf->addTextHeader('X-Intranet-Modul', 'schulkantine');
+            });
+            $this->msg(sprintf('Abrechnungsdatei %s an %d Empfänger gemailt.', $label, count($an)));
+        } catch (\Throwable $ex) {
+            $this->msg("Abrechnungsdatei {$label} nicht gemailt: {$ex->getMessage()}");
+        }
     }
 
     private function euro(float $v): string
