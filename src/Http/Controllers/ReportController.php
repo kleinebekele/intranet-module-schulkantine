@@ -217,6 +217,36 @@ class ReportController
         ]);
     }
 
+    /**
+     * Abrechnungsdatei für die Buchhaltung: genau die Zeilen, die an Linear gehen
+     * (gesendet + bereit, nur Esser mit Vertrag) – Nachname, Name, Betrag. Bereits
+     * gesendete Zeilen mit dem übertragenen Betrag. Als Kontrolle jederzeit abrufbar.
+     */
+    public function buchhaltung(Request $request)
+    {
+        $this->authorizeAdmin($request);
+        $season = Season::where('is_active', true)->firstOrFail();
+        [$year, $month] = $this->resolveMonth($request, $season);
+
+        $zeilen = collect((new LinearExport)->vorschau($season, $year, $month)['zeilen'])
+            ->map(function (array $z) {
+                $teile = preg_split('/\s+/u', trim((string) $z['user']->name)) ?: [];
+                $nachname = count($teile) > 1 ? array_pop($teile) : '';
+
+                return [$nachname, implode(' ', $teile),
+                    (float) ($z['export'] !== null ? $z['export']->betrag : $z['Betrag'])];
+            })
+            ->sortBy(fn (array $r) => mb_strtolower($r[0].' '.$r[1]))
+            ->values();
+        $summe = round($zeilen->sum(fn (array $r) => $r[2]), 2);
+        $zeilen = $zeilen->push(['Summe', '', $summe])->all();
+
+        return response(XlsxSchreiber::bauen($this->monthLabel($year, $month), ['Nachname', 'Name', 'Betrag'], $zeilen), 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="mensa-buchhaltung-'.sprintf('%04d-%02d', $year, $month).'.xlsx"',
+        ]);
+    }
+
     public function pdf(Request $request)
     {
         $this->authorizeAdmin($request);

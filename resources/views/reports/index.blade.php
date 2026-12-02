@@ -121,6 +121,14 @@
                             <div class="text-xs font-medium text-amber-700">⚠️ Noch keine Vertragsdaten aus Linear importiert.</div>
                         @endunless
                     </div>
+                    {{-- Abrechnungsdatei für die Buchhaltung: genau die Zeilen, die an Linear gehen. --}}
+                    @if ($linear['gesendet'] + $linear['bereit'] > 0)
+                        <a href="{{ route('module.schulkantine.reports.buchhaltung', ['monat' => $monthValue]) }}"
+                           class="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-white px-3 py-1.5 text-sm font-medium text-sky-800 hover:bg-sky-100"
+                           title="Excel mit Nachname, Name und Betrag aller Vertragsinhaber, die an Linear gehen">
+                            <x-module-icon name="download" class="text-sm" /> Abrechnung für die Buchhaltung (Excel)
+                        </a>
+                    @endif
                 </div>
             @endif
 
