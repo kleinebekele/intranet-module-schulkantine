@@ -172,13 +172,17 @@ class KantineAbrechnung extends EkkonTask
                 }
                 if ($abweichung) {
                     $ergebnis['abweichungen']++;
-                    $this->benachrichtige(
+                    $neu = $this->benachrichtige(
                         'kantine-linear-abweichung',
                         "Mensa {$label}: Abweichung zu Linear",
                         "{$z['user']->name} (AdrNr {$z['AbwAdrNr']}): {$abweichung}.",
                         ['user_id' => $z['user']->id, 'monat' => $label],
                         "kantine-linear-abweichung-{$z['user']->id}-{$year}-{$month}-".md5($abweichung),
                     );
+                    // Bereits gemeldete Abweichungen (gleicher Schlüssel) zählen nicht als neu.
+                    if (($neu['angelegt'] ?? 0) > 0 || ($neu['ohne_ziel'] ?? false)) {
+                        $ergebnis['neu_gemeldet'] = ($ergebnis['neu_gemeldet'] ?? 0) + 1;
+                    }
                 }
             }
             if ($zaehler !== []) {
@@ -186,11 +190,54 @@ class KantineAbrechnung extends EkkonTask
             }
         }
 
-        if ($ergebnis['abweichungen'] > 0) {
-            $this->msg("{$ergebnis['abweichungen']} Abweichungen zu Linear gemeldet.");
+        // Nur neue Meldungen in die Lauf-Historie – bekannte Abweichungen stehen sonst
+        // alle 15 Minuten dort. Der Stand bleibt im Ergebnis (abweichungen = offen).
+        if (($ergebnis['neu_gemeldet'] ?? 0) > 0) {
+            $this->msg(($ergebnis['neu_gemeldet'] === 1 ? '1 neue Abweichung' : $ergebnis['neu_gemeldet'].' neue Abweichungen')
+                .' zu Linear gemeldet.');
         }
 
+        // Einmal im Monat genügt: nächster Lauf zum Sendezeitpunkt (letzter Mensatag,
+        // nach Abbestellschluss). Ist noch etwas Fälliges offen (Fehler, Linear
+        // nicht erreichbar), in 15 Minuten erneut versuchen.
+        $naechster = $ergebnis['fehler'] > 0 || $this->nochFaellig($export, $season, $sendezeit)
+            ? now()->addMinutes(15)
+            : $this->naechsterSendezeitpunkt($export, $season, $sendezeit);
+        $this->setInterval($naechster);
+        $ergebnis['naechster_lauf'] = $naechster->format('d.m.Y H:i');
+
         return $ergebnis;
+    }
+
+    /** Liegt für Vormonat/laufenden Monat schon ein fälliger, aber noch nicht gesendeter Stand vor? */
+    private function nochFaellig(LinearExport $export, Season $season, string $sendezeit): bool
+    {
+        if ((bool) $this->einstellung('probelauf')) {
+            return false;
+        }
+        foreach ([now()->subMonthNoOverflow(), now()] as $m) {
+            $zp = $export->sendezeitpunkt($season, (int) $m->year, (int) $m->month, $sendezeit);
+            if ($zp && now()->gte($zp)
+                && array_filter($export->vorschau($season, (int) $m->year, (int) $m->month)['zeilen'], fn ($z) => $z['export'] === null) !== []) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Nächster Sendezeitpunkt in der Zukunft (bis zu 12 Monate voraus), sonst morgen. */
+    private function naechsterSendezeitpunkt(LinearExport $export, Season $season, string $sendezeit): Carbon
+    {
+        for ($i = 0; $i < 12; $i++) {
+            $m = now()->startOfMonth()->addMonthsNoOverflow($i);
+            $zp = $export->sendezeitpunkt($season, (int) $m->year, (int) $m->month, $sendezeit);
+            if ($zp && $zp->isFuture()) {
+                return $zp->copy();
+            }
+        }
+
+        return now()->addDay();
     }
 
     /**
