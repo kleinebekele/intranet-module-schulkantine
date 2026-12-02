@@ -99,6 +99,39 @@ class Access
     }
 
     /**
+     * Stufe am Menüpunkt „Auswertung" (Admins: verwalten), null = kein Zugriff.
+     *  - lesen: alle Haushalte ansehen, keine Downloads
+     *  - bearbeiten/verwalten: dazu Excel/CSV/PDF, Buchhaltungsdatei, an Linear senden
+     */
+    public static function auswertungStufe(?User $user): ?\App\Modules\Support\Zugriffsstufe
+    {
+        $user = self::verwalter($user);
+        if (! $user) {
+            return null;
+        }
+        if ($user->isAdmin()) {
+            return \App\Modules\Support\Zugriffsstufe::Verwalten;
+        }
+
+        return \App\Models\ModuleMenuItem::query()
+            ->whereHas('module', fn ($m) => $m->where('key', 'schulkantine')->where('is_enabled', true))
+            ->where('key', 'reports')
+            ->first()?->stufeFuer($user);
+    }
+
+    /** Auswertung über alle Haushalte ansehen (ab „lesen"). */
+    public static function darfAuswertung(?User $user): bool
+    {
+        return self::auswertungStufe($user) !== null;
+    }
+
+    /** Exporte herunterladen und an Linear senden (ab „bearbeiten"). */
+    public static function darfAuswertungExport(?User $user): bool
+    {
+        return (bool) self::auswertungStufe($user)?->reichtFuer(\App\Modules\Support\Zugriffsstufe::Bearbeiten);
+    }
+
+    /**
      * Ausgabe OGS: wer den Menüpunkt sieht (Rollen am Menüpunkt), dazu Ausgabe-Personal
      * und OGS-Betreuer.
      */

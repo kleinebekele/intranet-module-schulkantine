@@ -9,12 +9,14 @@ use Illuminate\Support\Collection;
 use Intranet\Modules\Schulkantine\Models\Order;
 use Intranet\Modules\Schulkantine\Models\Season;
 use Intranet\Modules\Schulkantine\Models\Settlement;
+use Intranet\Modules\Schulkantine\Support\Access;
 use Intranet\Modules\Schulkantine\Support\BillingService;
 use Intranet\Modules\Schulkantine\Support\LinearExport;
 use Intranet\Modules\Schulkantine\Support\XlsxSchreiber;
 
 /**
- * Auswertung & Abrechnung (Phase 5). Nur für Administratoren.
+ * Auswertung & Abrechnung (Phase 5). Alle Haushalte für Admins und die Stufe
+ * „verwalten" am Menüpunkt (Access::darfAuswertung), sonst nur der eigene Haushalt.
  *
  * Das Modul rechnet nicht selbst ab – es liefert je Monat eine saubere
  * Aufstellung je Person (Menü, OGS, Spontankauf) für die externe
@@ -31,13 +33,13 @@ class ReportController
 
         $season = Season::where('is_active', true)->first();
         if (! $season) {
-            return view('schulkantine::reports.index', ['season' => null, 'isAdmin' => (bool) $viewer?->isAdmin()]);
+            return view('schulkantine::reports.index', ['season' => null, 'isAdmin' => Access::darfAuswertung($viewer)]);
         }
 
         [$year, $month] = $this->resolveMonth($request, $season);
 
         // Admins sehen alle Teilnehmer; jeder andere nur sich selbst + seine Kinder.
-        $isAdmin = (bool) $viewer->isAdmin();
+        $isAdmin = Access::darfAuswertung($viewer);
         $allowedIds = $isAdmin ? null : $this->ownHouseholdIds($viewer);
 
         return view('schulkantine::reports.index', $this->buildReport($season, $year, $month, $allowedIds) + [
@@ -49,6 +51,7 @@ class ReportController
             'monthValue' => sprintf('%04d-%02d', $year, $month),
             'months' => $this->seasonMonths($season),
             'linear' => $isAdmin ? $this->linearStand($season, $year, $month) : null,
+            'darfExport' => Access::darfAuswertungExport($viewer),
         ]);
     }
 
@@ -108,7 +111,7 @@ class ReportController
 
         return view('schulkantine::reports.show', $details + [
             'season' => $season,
-            'isAdmin' => (bool) $viewer->isAdmin(),
+            'isAdmin' => Access::darfAuswertung($viewer),
             'user' => $user,
             'group' => $group,
             'parent' => $parent,
@@ -135,7 +138,7 @@ class ReportController
      */
     public function linearSenden(Request $request)
     {
-        $this->authorizeAdmin($request);
+        $this->authorizeExport($request);
         $season = Season::where('is_active', true)->firstOrFail();
         [$year, $month] = $this->resolveMonth($request, $season);
         $export = new LinearExport;
@@ -175,7 +178,7 @@ class ReportController
 
     public function csv(Request $request)
     {
-        $this->authorizeAdmin($request);
+        $this->authorizeExport($request);
         $season = Season::where('is_active', true)->firstOrFail();
         [$year, $month] = $this->resolveMonth($request, $season);
         if ($sperre = $this->exportGesperrt($season, $year, $month)) {
@@ -203,7 +206,7 @@ class ReportController
 
     public function xlsx(Request $request)
     {
-        $this->authorizeAdmin($request);
+        $this->authorizeExport($request);
         $season = Season::where('is_active', true)->firstOrFail();
         [$year, $month] = $this->resolveMonth($request, $season);
         if ($sperre = $this->exportGesperrt($season, $year, $month)) {
@@ -224,7 +227,7 @@ class ReportController
      */
     public function buchhaltung(Request $request)
     {
-        $this->authorizeAdmin($request);
+        $this->authorizeExport($request);
         $season = Season::where('is_active', true)->firstOrFail();
         [$year, $month] = $this->resolveMonth($request, $season);
 
@@ -249,7 +252,7 @@ class ReportController
 
     public function pdf(Request $request)
     {
-        $this->authorizeAdmin($request);
+        $this->authorizeExport($request);
         $season = Season::where('is_active', true)->firstOrFail();
         [$year, $month] = $this->resolveMonth($request, $season);
         if ($sperre = $this->exportGesperrt($season, $year, $month)) {
@@ -485,9 +488,10 @@ class ReportController
         return number_format($v, 2, ',', '.');
     }
 
-    private function authorizeAdmin(Request $request): void
+    /** Downloads und Senden an Linear: ab Stufe „bearbeiten" am Menüpunkt Auswertung. */
+    private function authorizeExport(Request $request): void
     {
-        abort_unless(\Intranet\Modules\Schulkantine\Support\Access::istAdmin($request->user()), 403, 'Nur Administratoren dürfen die Auswertung sehen.');
+        abort_unless(Access::darfAuswertungExport($request->user()), 403, 'Downloads der Auswertung brauchen mindestens die Stufe „bearbeiten“ am Menüpunkt Auswertung.');
     }
 
     /** IDs, die ein normaler Nutzer sehen darf: er selbst + seine Kinder. */
@@ -503,6 +507,6 @@ class ReportController
             return false;
         }
 
-        return $viewer->isAdmin() || in_array($target->id, $this->ownHouseholdIds($viewer), true);
+        return Access::darfAuswertung($viewer) || in_array($target->id, $this->ownHouseholdIds($viewer), true);
     }
 }

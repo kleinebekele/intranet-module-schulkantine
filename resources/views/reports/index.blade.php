@@ -42,6 +42,8 @@
                             @else
                                 <span class="whitespace-nowrap text-sm font-medium text-green-700">✓ abgeschlossen</span>
                             @endif
+                            {{-- Downloads ab Stufe „bearbeiten“; „lesen“ sieht nur die Auswertung. --}}
+                            @if ($darfExport)
                             <a href="{{ route('module.schulkantine.reports.xlsx', ['monat' => $monthValue]) }}"
                                class="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
                                 <x-module-icon name="download" class="text-base" /> Excel
@@ -54,7 +56,8 @@
                                class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700">
                                 <x-module-icon name="download" class="text-base" /> PDF
                             </a>
-                        @elseif ($faellig && $linear['bereit'] > 0)
+                            @endif
+                        @elseif ($faellig && $linear['bereit'] > 0 && $darfExport)
                             <form method="POST" action="{{ route('module.schulkantine.reports.linear.send', ['monat' => $monthValue]) }}"
                                   onsubmit="return confirm(@js($monthLabel.' abschließen und '.$linear['bereit'].' Zeilen ('.$euro($linear['bereitSumme']).') an Linear übertragen?'))">
                                 @csrf
@@ -122,7 +125,7 @@
                         @endunless
                     </div>
                     {{-- Abrechnungsdatei für die Buchhaltung: genau die Zeilen, die an Linear gehen. --}}
-                    @if ($linear['gesendet'] + $linear['bereit'] > 0)
+                    @if ($darfExport && $linear['gesendet'] + $linear['bereit'] > 0)
                         <a href="{{ route('module.schulkantine.reports.buchhaltung', ['monat' => $monthValue]) }}"
                            class="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-white px-3 py-1.5 text-sm font-medium text-sky-800 hover:bg-sky-100"
                            title="Excel mit Nachname, Name und Betrag aller Vertragsinhaber, die an Linear gehen">
