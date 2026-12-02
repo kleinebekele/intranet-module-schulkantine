@@ -91,11 +91,21 @@ class LinearExport
         // Monate vor dem Abrechnungsbeginn des Intranets hat Menü&Serve abgerechnet –
         // daraus darf nie etwas an Linear gehen (sonst doppelte Lastschrift).
         if ($datum->lt(Carbon::parse(HaushaltsAbrechnung::intranetAb()))) {
-            return ['zeilen' => [], 'ausgeschlossen' => [], 'datum' => $datum, 'summe' => 0.0,
+            return ['zeilen' => [], 'ausgeschlossen' => [], 'nachzuegler' => [], 'datum' => $datum, 'summe' => 0.0,
                 'vertraegeStand' => true, 'altsystem' => true];
         }
         $lines = (new BillingService)->forMonth($season, $year, $month);
-        $users = User::whereIn('id', $lines->keys())->get()->keyBy('id');
+        $gesendet = Schema::hasTable('kantine_linear_exports')
+            ? DB::table('kantine_linear_exports')->where('year', $year)->where('month', $month)->get()->keyBy('user_id')
+            : collect();
+        // Monat schon übertragen? Dann gehen spätere Änderungen nicht mehr als eigene
+        // Zeile, sondern als Nachbuchung mit der Zeile des nächsten Monats.
+        $versendet = $gesendet->isNotEmpty();
+        $nachInDiesen = $this->nachbuchungenIn($year, $month);
+        $offeneNach = $versendet ? [] : $this->offeneNachbuchungen($season, $year, $month);
+
+        $ids = collect($lines->keys())->merge(array_keys($offeneNach))->unique()->values();
+        $users = User::whereIn('id', $ids)->get()->keyBy('id');
 
         $vertraegeStand = Schema::hasTable('kantine_linear_contracts')
             && DB::table('kantine_linear_contracts')->exists();
@@ -105,32 +115,49 @@ class LinearExport
                 ->get()->groupBy('esser_adrnr')
             : collect();
         $preise = LinearPreise::aktuell() ?? [];
-        $gesendet = Schema::hasTable('kantine_linear_exports')
-            ? DB::table('kantine_linear_exports')->where('year', $year)->where('month', $month)->get()->keyBy('user_id')
-            : collect();
 
         $zeilen = [];
         $ausgeschlossen = [];
-        foreach ($lines as $uid => $l) {
+        $nachzuegler = [];
+        foreach ($ids as $uid) {
+            $l = $lines->get($uid, ['menu_total' => 0.0, 'ogs_total' => 0.0, 'spontan_total' => 0.0]);
             $user = $users->get($uid);
-            $betrag = round($l['menu_total'] + $l['ogs_total'] + $l['spontan_total'], 2);
+            $monat = round($l['menu_total'] + $l['ogs_total'] + $l['spontan_total'], 2);
+            $export = $gesendet->get($uid);
+            // Nachbuchung aus Vormonaten: bei gesendeter Zeile die tatsächlich mitgeschickte,
+            // sonst die jetzt offene.
+            $quellen = $export !== null ? [] : ($offeneNach[$uid] ?? []);
+            $nach = $export !== null ? round((float) ($nachInDiesen[$uid] ?? 0), 2) : round(array_sum($quellen), 2);
+            $betrag = round($monat + $nach, 2);
             $basis = [
                 'user' => $user,
                 'betrag' => $betrag,
+                'monat' => $monat,
+                'nachbuchung' => $nach,
+                'nachbuchung_quellen' => $quellen,
                 'menu' => $l['menu_total'],
                 'ogs' => $l['ogs_total'],
                 'spontan' => $l['spontan_total'],
-                'export' => $gesendet->get($uid),
+                'export' => $export,
             ];
-            if ($betrag == 0.0) {
+            if ($export === null && $betrag == 0.0) {
                 continue;
             }
             if (! $user || blank($user->externe_id)) {
-                $ausgeschlossen[] = $basis + ['grund' => 'Konto ohne Linear-Herkunft (Testkonto)'];
+                if ($monat != 0.0) {
+                    $ausgeschlossen[] = $basis + ['grund' => 'Konto ohne Linear-Herkunft (Testkonto)'];
+                }
                 continue;
             }
-            if ($betrag < 0) {
-                $ausgeschlossen[] = $basis + ['grund' => 'Gutschrift – bitte von Hand in Linear'];
+            // Erst nach der Übertragung abrechenbar geworden → Nachbuchung im nächsten Monat.
+            if ($export === null && $versendet) {
+                $nachzuegler[] = $basis;
+                continue;
+            }
+            if ($export === null && $betrag < 0) {
+                // Gutschrift größer als der Monat: nichts senden – die offene Nachbuchung
+                // bleibt stehen und dieser Monat wird später selbst nachgebucht.
+                $ausgeschlossen[] = $basis + ['grund' => 'Gutschrift – wird mit dem nächsten Monat verrechnet'];
                 continue;
             }
 
@@ -138,17 +165,17 @@ class LinearExport
             $vertrag = collect($vertraege->get((string) $user->externe_id, []))
                 ->sortBy(fn ($v) => [$preise[$v->art] ?? PHP_FLOAT_MAX, $v->art])
                 ->first();
-            if (! $vertrag) {
+            if (! $vertrag && $export === null) {
                 $ausgeschlossen[] = $basis + ['grund' => $vertraegeStand ? 'kein laufender Vertrag in Linear' : 'Vertragsdaten noch nicht importiert'];
                 continue;
             }
 
             $zeilen[] = $basis + [
-                'AdrNr' => $vertrag->adrnr,
-                'Art' => (int) $vertrag->art,
+                'AdrNr' => $export->adrnr ?? $vertrag->adrnr,
+                'Art' => (int) ($export->art ?? $vertrag->art),
                 'DatumU' => $datum,
                 'AbwAdrNr' => (string) $user->externe_id,
-                'VertragNr' => $vertrag->vertrag_nr,
+                'VertragNr' => $export->vertrag_nr ?? $vertrag->vertrag_nr,
                 'Anzahl' => 1,
                 'Betrag' => $betrag,
                 'Gesamt' => $betrag,
@@ -162,11 +189,77 @@ class LinearExport
         return [
             'zeilen' => $zeilen,
             'ausgeschlossen' => $ausgeschlossen,
+            'nachzuegler' => $nachzuegler,
             'datum' => $datum,
             'summe' => round(array_sum(array_column($zeilen, 'Betrag')), 2),
             'vertraegeStand' => $vertraegeStand,
             'altsystem' => false,
         ];
+    }
+
+    /** Festhalten, welche Differenzen aus Vormonaten in der gerade gesendeten Zeile stecken. */
+    private function nachbuchungenVermerken(array $zeile, int $year, int $month): void
+    {
+        foreach ($zeile['nachbuchung_quellen'] ?? [] as $quelle => $diff) {
+            [$fy, $fm] = array_map('intval', explode('-', $quelle));
+            DB::table('kantine_linear_nachbuchungen')->insert([
+                'user_id' => $zeile['user']->id, 'fuer_year' => $fy, 'fuer_month' => $fm,
+                'in_year' => $year, 'in_month' => $month, 'betrag' => $diff,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+    }
+
+    /** @return array<int, float>  Esser-ID => Summe der Nachbuchungen in der Zeile dieses Monats */
+    private function nachbuchungenIn(int $year, int $month): array
+    {
+        if (! Schema::hasTable('kantine_linear_nachbuchungen')) {
+            return [];
+        }
+
+        return DB::table('kantine_linear_nachbuchungen')->where('in_year', $year)->where('in_month', $month)
+            ->selectRaw('user_id, SUM(betrag) AS s')->groupBy('user_id')->pluck('s', 'user_id')->all();
+    }
+
+    /**
+     * Offene Nachbuchungen für eine neue Monatszeile: je Esser und schon übertragenem
+     * Vormonat (bis 12 Monate zurück) die Differenz zwischen dem, was der Monat heute
+     * kostet, und dem, was für ihn schon an Linear ging (seine Monatszeile ohne die
+     * darin steckenden Nachbuchungen anderer Monate, plus bereits Nachgebuchtes).
+     *
+     * @return array<int, array<string, float>>  Esser-ID => ['JJJJ-MM' => Differenz]
+     */
+    public function offeneNachbuchungen(Season $season, int $year, int $month): array
+    {
+        if (! Schema::hasTable('kantine_linear_exports') || ! Schema::hasTable('kantine_linear_nachbuchungen')) {
+            return [];
+        }
+        $ziel = Carbon::create($year, $month, 1);
+        $ab = Carbon::parse(HaushaltsAbrechnung::intranetAb())->startOfMonth();
+        $monate = DB::table('kantine_linear_exports')->select('year', 'month')->distinct()->get()
+            ->map(fn ($r) => Carbon::create((int) $r->year, (int) $r->month, 1))
+            ->filter(fn (Carbon $m) => $m->lt($ziel) && $m->gte($ab) && $m->gte($ziel->copy()->subMonthsNoOverflow(12)));
+
+        $offen = [];
+        foreach ($monate as $m) {
+            [$y, $mo] = [(int) $m->year, (int) $m->month];
+            $jetzt = (new BillingService)->forMonth($season, $y, $mo)
+                ->map(fn ($l) => round($l['menu_total'] + $l['ogs_total'] + $l['spontan_total'], 2));
+            $export = DB::table('kantine_linear_exports')->where('year', $y)->where('month', $mo)->pluck('betrag', 'user_id');
+            $hinein = $this->nachbuchungenIn($y, $mo);
+            $heraus = DB::table('kantine_linear_nachbuchungen')->where('fuer_year', $y)->where('fuer_month', $mo)
+                ->selectRaw('user_id, SUM(betrag) AS s')->groupBy('user_id')->pluck('s', 'user_id');
+
+            foreach ($jetzt->keys()->merge($export->keys())->merge($heraus->keys())->unique() as $uid) {
+                $schonFuerMonat = (float) ($export[$uid] ?? 0) - (float) ($hinein[$uid] ?? 0) + (float) ($heraus[$uid] ?? 0);
+                $diff = round((float) ($jetzt[$uid] ?? 0) - $schonFuerMonat, 2);
+                if ($diff != 0.0) {
+                    $offen[(int) $uid][sprintf('%04d-%02d', $y, $mo)] = $diff;
+                }
+            }
+        }
+
+        return $offen;
     }
 
     /**
@@ -304,6 +397,7 @@ class LinearExport
 
                     if ($schon > 0) {
                         DB::table('kantine_linear_exports')->insert($protokoll + ['hinweis' => 'stand bereits in Linear – nicht erneut geschrieben']);
+                        $this->nachbuchungenVermerken($zeile, $year, $month);
                         $ergebnis['vermerkt']++;
 
                         continue;
@@ -319,6 +413,7 @@ class LinearExport
                         ],
                     );
                     DB::table('kantine_linear_exports')->insert($protokoll);
+                    $this->nachbuchungenVermerken($zeile, $year, $month);
                     $ergebnis['gesendet']++;
                     $ergebnis['summe'] = round($ergebnis['summe'] + $zeile['Betrag'], 2);
                 } catch (\Throwable $e) {

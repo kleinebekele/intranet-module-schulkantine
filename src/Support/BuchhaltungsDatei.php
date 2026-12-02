@@ -6,7 +6,7 @@ use Intranet\Modules\Schulkantine\Models\Season;
 
 /**
  * Abrechnungsdatei für die Buchhaltung: genau die Zeilen, die an Linear gehen
- * (gesendet + bereit, nur Esser mit Vertrag) – Nachname, Name, Betrag, Vertrag.
+ * (gesendet + bereit, nur Esser mit Vertrag) – Nachname, Name, Monat, Nachbuchung, Betrag, Vertrag.
  * Bereits gesendete Zeilen mit dem übertragenen Betrag. Genutzt vom Download in der
  * Auswertung und vom Task Linear/KantineAbrechnung (Mail nach der Übertragung).
  */
@@ -20,19 +20,23 @@ class BuchhaltungsDatei
         $zeilen = collect((new LinearExport)->vorschau($season, $year, $month)['zeilen'])
             ->map(function (array $z) {
                 [$vorname, $nachname] = self::namensteile((string) $z['user']->name);
+                // Gesendete Zeilen mit dem übertragenen Betrag; darin steckt ggf. eine
+                // Nachbuchung aus Vormonaten (Korrekturen nach deren Übertragung).
+                $betrag = round((float) ($z['export'] !== null ? $z['export']->betrag : $z['Betrag']), 2);
+                $nach = round((float) ($z['nachbuchung'] ?? 0), 2);
 
-                return [$nachname, $vorname,
-                    (float) ($z['export'] !== null ? $z['export']->betrag : $z['Betrag']),
-                    (string) $z['VertragNr']];
+                return [$nachname, $vorname, round($betrag - $nach, 2), $nach, $betrag, (string) $z['VertragNr']];
             })
             ->sortBy(fn (array $r) => mb_strtolower($r[0].' '.$r[1]))
             ->values();
         $anzahl = $zeilen->count();
-        $summe = round($zeilen->sum(fn (array $r) => $r[2]), 2);
+        $summe = round($zeilen->sum(fn (array $r) => $r[4]), 2);
 
         $blatt = sprintf('%02d-%04d', $month, $year);
-        $inhalt = XlsxSchreiber::bauen($blatt, ['Nachname', 'Name', 'Betrag', 'Vertrag (Linear)'],
-            $zeilen->push(['Summe', '', $summe, ''])->all());
+        $inhalt = XlsxSchreiber::bauen($blatt,
+            ['Nachname', 'Name', 'Monat', 'Nachbuchung Vormonate', 'Betrag (an Linear)', 'Vertrag (Linear)'],
+            $zeilen->push(['Summe', '', round($zeilen->sum(fn (array $r) => $r[2]), 2),
+                round($zeilen->sum(fn (array $r) => $r[3]), 2), $summe, ''])->all());
 
         return [
             'inhalt' => $inhalt,

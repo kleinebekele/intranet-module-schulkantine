@@ -78,7 +78,20 @@ class ReportController
         $gesendet = array_filter($vorschau['zeilen'], fn ($z) => $z['export'] !== null);
         $zeitpunkt = $export->sendezeitpunkt($season, $year, $month);
 
+        // Änderungen an diesem (schon übertragenen) Monat, die mit dem nächsten Monat nachgebucht werden.
+        $schluessel = sprintf('%04d-%02d', $year, $month);
+        $naechster = Carbon::create($year, $month, 1)->addMonthNoOverflow();
+        // Nur, was wirklich in eine Linear-Zeile geht (mit Vertrag) – nicht Testkonten o. Ä.
+        $spaeter = $gesendet === [] ? [] : array_filter(array_map(
+            fn (array $z) => $z['nachbuchung_quellen'][$schluessel] ?? null,
+            $export->vorschau($season, (int) $naechster->year, (int) $naechster->month)['zeilen'],
+        ), fn ($d) => $d !== null);
+
         return [
+            'nachbuchungBereit' => round(array_sum(array_column($offen, 'nachbuchung')), 2),
+            'nachbuchungGesendet' => round(array_sum(array_column($gesendet, 'nachbuchung')), 2),
+            'spaeterAnzahl' => count($spaeter),
+            'spaeterSumme' => round(array_sum($spaeter), 2),
             'abgeschlossen' => (! $zeitpunkt || Carbon::now()->gte($zeitpunkt)) && $offen === [],
             'uebertragenAm' => collect($gesendet)->map(fn ($z) => $z['export']->sent_at)->max(),
             'je' => $je,

@@ -103,6 +103,18 @@
                             · {{ $linear['bereit'] }} bereit ({{ $euro($linear['bereitSumme']) }})
                             · {{ $linear['ausgeschlossen'] }} nicht übertragbar
                         </div>
+                        {{-- Nachbuchungen: Änderungen an schon übertragenen Monaten gehen mit der nächsten Monatszeile. --}}
+                        @if ($linear['nachbuchungGesendet'] != 0 || $linear['nachbuchungBereit'] != 0)
+                            <div class="text-xs text-sky-800">
+                                Darin Nachbuchungen aus Vormonaten: {{ $euro($linear['nachbuchungGesendet'] + $linear['nachbuchungBereit']) }}
+                            </div>
+                        @endif
+                        @if ($linear['spaeterAnzahl'] > 0)
+                            <div class="text-xs font-medium text-amber-700">
+                                Nach der Übertragung geändert: {{ $linear['spaeterAnzahl'] }} {{ $linear['spaeterAnzahl'] === 1 ? 'Person' : 'Personen' }}
+                                ({{ $euro($linear['spaeterSumme']) }}) – wird mit dem nächsten Monat nachgebucht.
+                            </div>
+                        @endif
                         <div class="text-xs text-sky-700">
                             @if (! $zp)
                                 In {{ $monthLabel }} gibt es keinen Mensatag – nichts zu senden.
@@ -149,18 +161,22 @@
                         if (isset($lz['grund'])) {
                             return ['nicht übertragbar', 'text-amber-700', $lz['grund']];
                         }
+                        $nach = ($lz['nachbuchung'] ?? 0) != 0 ? ' · inkl. Nachbuchung Vormonate '.$euro($lz['nachbuchung']) : '';
                         if (! $lz['export']) {
-                            return ['bereit', 'text-sky-700', 'AdrNr '.$lz['AdrNr'].' · Art '.$lz['Art'].' · Vertrag '.$lz['VertragNr']];
+                            return ['bereit', 'text-sky-700', 'AdrNr '.$lz['AdrNr'].' · Art '.$lz['Art'].' · Vertrag '.$lz['VertragNr'].$nach];
                         }
                         $ls = $lz['linear'] ?? null;
 
-                        return match ($ls['zustand'] ?? null) {
+                        $r = match ($ls['zustand'] ?? null) {
                             null => ['übermittelt', 'text-gray-500', 'Stand in Linear unbekannt'],
                             'fehlt' => ['⚠️ fehlt in Linear', 'text-red-700', 'Übermittelt, aber in Linear weder in MgEsGeld noch abgerechnet zu finden'],
                             'nicht' => ['übermittelt', 'text-gray-600', 'noch nicht abgerechnet'],
                             'offen' => ['abgerechnet · offen', 'text-amber-700', 'Forderung '.$euro($ls['betrag']).', offen '.$euro($ls['offen'])],
                             default => ['abgerechnet · bezahlt', 'text-green-700', 'Forderung '.$euro($ls['betrag'])],
                         };
+                        $r[2] .= $nach;
+
+                        return $r;
                     };
                 @endphp
                 <div class="overflow-hidden rounded-xl border border-gray-200 bg-white">

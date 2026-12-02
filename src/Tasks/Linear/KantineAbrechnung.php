@@ -16,13 +16,14 @@ use Intranet\Modules\Schulkantine\Support\LinearExport;
  * Senden: am letzten Mensatag des Monats, sobald Abbestellschluss und Sendezeit
  * vorbei sind ({@see LinearExport::sendezeitpunkt()}). Betrachtet werden der laufende
  * und der Vormonat – fällt der Server am Monatsende aus, holt der nächste Lauf nach.
- * Je Esser und Monat höchstens eine Zeile; Nachzügler (Zeilen, die nach dem Versand
- * erst übertragbar wurden) gehen beim nächsten Lauf mit.
+ * Je Esser (Vertrag) und Monat genau eine Zeile. Was sich an einem schon übertragenen
+ * Monat noch ändert (Nachzügler, Korrekturen – auch Gutschriften), steckt als
+ * Nachbuchung in der Zeile des nächsten Monats ({@see LinearExport::offeneNachbuchungen()}).
+ * Läuft einmal im Monat zum Sendezeitpunkt (setInterval).
  *
  * Gegenprüfen: für die letzten Monate je gesendeter Zeile Forderung in `MgSolln`
  * (abgerechnet, offen/bezahlt – setzt das Bezahlt-Häkchen) oder wenigstens die Zeile
- * in `MgEsGeld`. Fehlt beides oder hat sich die Monatssumme nach dem Versand geändert,
- * gibt es eine Meldung.
+ * in `MgEsGeld`. Fehlt beides, gibt es eine Meldung.
  */
 class KantineAbrechnung extends EkkonTask
 {
@@ -164,12 +165,9 @@ class KantineAbrechnung extends EkkonTask
                 $zustand = $z['linear']['zustand'] ?? 'unbekannt';
                 $zaehler[$zustand] = ($zaehler[$zustand] ?? 0) + 1;
 
-                $abweichung = null;
-                if ($zustand === 'fehlt') {
-                    $abweichung = 'ist in Linear nicht (mehr) zu finden';
-                } elseif (round((float) $z['export']->betrag, 2) !== round((float) $z['Betrag'], 2)) {
-                    $abweichung = sprintf('gesendet %s €, Monatssumme jetzt %s €', $this->euro((float) $z['export']->betrag), $this->euro($z['Betrag']));
-                }
+                // Betragsänderungen nach dem Versand sind keine Abweichung mehr: sie gehen
+                // als Nachbuchung mit der Zeile des nächsten Monats (LinearExport::offeneNachbuchungen).
+                $abweichung = $zustand === 'fehlt' ? 'ist in Linear nicht (mehr) zu finden' : null;
                 if ($abweichung) {
                     $ergebnis['abweichungen']++;
                     $neu = $this->benachrichtige(
