@@ -114,7 +114,7 @@
                                 + <span x-text="gesamt - treffer.length"></span> weitere – genauer tippen
                             </div>
                         </div>
-                        <p class="mt-1 text-xs text-gray-400">Enter bucht den markierten Treffer als „da“ – auch Kinder, die heute nicht angemeldet sind.</p>
+                        <p class="mt-1 text-xs text-gray-400">Treffer wählen (Enter), dann „Da“ oder „Nicht da“ bestätigen – auch für Kinder, die heute nicht angemeldet sind.</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-2 text-sm font-semibold">
                         <span class="rounded-full bg-green-100 px-3 py-1 text-green-700"><span x-text="servedCount"></span> da</span>
@@ -150,8 +150,9 @@
                      gewählten Knopf nimmt zurück. Der Abo-Text öffnet für Verwalter den Abo-Dialog. --}}
                 <div x-show="eaters.length" x-cloak class="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
                     <template x-for="e in sortiert" :key="e.user_id">
-                        <div class="flex items-center gap-3 rounded-lg border px-3 py-2 shadow-sm"
-                             :class="!e.served ? 'border-gray-200 bg-white' : (e.declined ? 'border-red-300 bg-red-50' : 'border-green-300 bg-green-50')">
+                        <div :id="'ogs-kind-' + e.user_id" class="flex items-center gap-3 rounded-lg border px-3 py-2 shadow-sm transition"
+                             :class="[!e.served ? 'border-gray-200 bg-white' : (e.declined ? 'border-red-300 bg-red-50' : 'border-green-300 bg-green-50'),
+                                      markiert === e.user_id ? 'ring-4 ring-amber-400' : '']">
                             <div class="min-w-0 flex-1">
                                 <div class="truncate text-sm font-semibold"
                                      :class="!e.served ? 'text-gray-800' : (e.declined ? 'text-red-900' : 'text-green-900')" x-text="e.sortName || e.name"></div>
@@ -178,6 +179,27 @@
                                         class="w-20 rounded-md py-1.5 text-center text-sm font-semibold disabled:opacity-60"
                                         :class="e.served && e.declined ? 'bg-red-600 text-white hover:bg-red-700' : 'border border-red-600 bg-white text-red-700 hover:bg-red-50'">Nicht da</button>
                             </div>
+                        </div>
+                    </template>
+                </div>
+
+                {{-- Rückfrage nach Suchtreffer: erst hier wird gebucht. --}}
+                <div x-show="auswahl" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+                     @click.self="auswahlSchliessen()" @keydown.escape.window="auswahl && auswahlSchliessen()">
+                    <template x-if="auswahl">
+                        <div class="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl">
+                            <div class="text-lg font-bold text-gray-800" x-text="auswahl.name"></div>
+                            <div class="text-sm text-gray-500" x-text="auswahl.label"></div>
+                            <div class="mt-3 rounded-lg px-3 py-2 text-sm font-medium"
+                                 :class="!auswahl.angemeldet ? 'bg-amber-50 text-amber-800' : 'bg-gray-50 text-gray-700'"
+                                 x-text="!auswahl.angemeldet ? 'Heute nicht angemeldet – wird für heute nachgetragen.' : (auswahl.gebucht ? 'Schon gebucht: ' + auswahl.status + '. Neu buchen?' : 'Angemeldet, noch offen.')"></div>
+                            <div class="mt-4 grid grid-cols-2 gap-2">
+                                <button type="button" x-ref="auswahlDa" @click="auswahlBuchen('served')" :disabled="busy"
+                                        class="rounded-lg bg-green-600 py-3 text-base font-bold text-white hover:bg-green-700 disabled:opacity-60">Da</button>
+                                <button type="button" @click="auswahlBuchen('declined')" :disabled="busy"
+                                        class="rounded-lg border-2 border-red-600 bg-white py-3 text-base font-bold text-red-700 hover:bg-red-50 disabled:opacity-60">Nicht da</button>
+                            </div>
+                            <button type="button" @click="auswahlSchliessen()" class="mt-2 w-full rounded-lg py-2 text-sm text-gray-500 hover:bg-gray-100">Abbrechen</button>
                         </div>
                     </template>
                 </div>
@@ -285,6 +307,8 @@
 
                         bannerTimer: null,
                         zeigerSeit: 0,
+                        auswahl: null,        // Suchtreffer, der auf „Da“/„Nicht da“ wartet
+                        markiert: null, markiertTimer: null,
                         init() {
                             this.$nextTick(() => this.$refs.suche?.focus());
                             this.$watch('banner', (b) => {
@@ -295,7 +319,7 @@
 
                         // „/" springt in die Suche (wie in vielen Web-Anwendungen).
                         globaleTaste(ev) {
-                            if (ev.key !== '/' || this.abo) return;
+                            if (ev.key !== '/' || this.abo || this.auswahl) return;
                             const t = ev.target.tagName;
                             if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT' || ev.target.isContentEditable) return;
                             ev.preventDefault();
@@ -356,13 +380,37 @@
                             if (!e.served) return { text: 'offen', klasse: 'text-indigo-600' };
                             return e.declined ? { text: 'abgelehnt', klasse: 'text-red-600' } : { text: '✓ abgeholt', klasse: 'text-green-600' };
                         },
-                        async waehlen(r) {
+                        // Ein Suchtreffer bucht nicht sofort: erst Rückfrage mit Name, Klasse und
+                        // Status, dann bewusst „Da“ / „Nicht da“. Sonst landete ein nachgetragenes
+                        // Kind unbemerkt als abgehakt am Listenende.
+                        waehlen(r) {
                             if (!r) return;
                             const e = this.eaters.find(x => x.user_id === r.id);
                             this.sucheLeeren();
-                            this.$refs.suche.focus();
-                            if (e && e.served) { this.banner = { ok: true, text: e.name + ' ist bereits als ' + (e.declined ? '„nicht da“' : '„da“') + ' gebucht.' }; return; }
-                            await this.buchen(r.id, 'served', r.name);
+                            this.auswahl = { id: r.id, name: r.name, label: r.label || '', status: this.trefferStatus(r).text,
+                                angemeldet: !!e, gebucht: !!(e && e.served) };
+                            this.$nextTick(() => this.$refs.auswahlDa?.focus());
+                        },
+                        auswahlSchliessen() {
+                            this.auswahl = null;
+                            this.$nextTick(() => this.$refs.suche?.focus());
+                        },
+                        async auswahlBuchen(outcome) {
+                            const a = this.auswahl;
+                            if (!a) return;
+                            this.auswahl = null;
+                            await this.buchen(a.id, outcome, a.name);
+                            this.markiereKind(a.id);
+                            this.$refs.suche?.focus();
+                        },
+                        // Das gebuchte Kind in der Liste kurz hervorheben und hinscrollen.
+                        markiereKind(id) {
+                            const e = this.eaters.find(x => x.user_id === id);
+                            if (e && this.klasse && this.klasseVon(e) !== this.klasse) this.klasseSetzen('');
+                            this.markiert = id;
+                            clearTimeout(this.markiertTimer);
+                            this.markiertTimer = setTimeout(() => { this.markiert = null; }, 6000);
+                            this.$nextTick(() => document.getElementById('ogs-kind-' + id)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
                         },
 
                         // ---- Abo (nur Verwalter) ----
