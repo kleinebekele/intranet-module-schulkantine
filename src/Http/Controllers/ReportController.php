@@ -181,7 +181,7 @@ class ReportController
         if ($sperre = $this->exportGesperrt($season, $year, $month)) {
             return $sperre;
         }
-        [$kopf, $zeilen] = $this->exportTabelle($this->buildReport($season, $year, $month));
+        [$kopf, $zeilen] = $this->exportTabelle($this->buildReport($season, $year, $month), $this->vertragsNummern($season, $year, $month));
 
         $filename = 'kantine-abrechnung-'.sprintf('%04d-%02d', $year, $month).'.csv';
 
@@ -209,7 +209,7 @@ class ReportController
         if ($sperre = $this->exportGesperrt($season, $year, $month)) {
             return $sperre;
         }
-        [$kopf, $zeilen] = $this->exportTabelle($this->buildReport($season, $year, $month));
+        [$kopf, $zeilen] = $this->exportTabelle($this->buildReport($season, $year, $month), $this->vertragsNummern($season, $year, $month));
 
         return response(XlsxSchreiber::bauen($this->monthLabel($year, $month), $kopf, $zeilen), 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -233,14 +233,15 @@ class ReportController
                 [$vorname, $nachname] = self::namensteile((string) $z['user']->name);
 
                 return [$nachname, $vorname,
-                    (float) ($z['export'] !== null ? $z['export']->betrag : $z['Betrag'])];
+                    (float) ($z['export'] !== null ? $z['export']->betrag : $z['Betrag']),
+                    (string) $z['VertragNr']];
             })
             ->sortBy(fn (array $r) => mb_strtolower($r[0].' '.$r[1]))
             ->values();
         $summe = round($zeilen->sum(fn (array $r) => $r[2]), 2);
-        $zeilen = $zeilen->push(['Summe', '', $summe])->all();
+        $zeilen = $zeilen->push(['Summe', '', $summe, ''])->all();
 
-        return response(XlsxSchreiber::bauen($this->monthLabel($year, $month), ['Nachname', 'Name', 'Betrag'], $zeilen), 200, [
+        return response(XlsxSchreiber::bauen($this->monthLabel($year, $month), ['Nachname', 'Name', 'Betrag', 'Vertrag (Linear)'], $zeilen), 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => 'attachment; filename="mensa-buchhaltung-'.sprintf('%04d-%02d', $year, $month).'.xlsx"',
         ]);
@@ -297,9 +298,26 @@ class ReportController
         return [implode(' ', $teile), $nachname];
     }
 
-    private function exportTabelle(array $report): array
+    /**
+     * Linear-Vertragsnummer je Esser, über die abgerechnet wird (gleiche Wahl wie bei
+     * der Übertragung) – zum Filtern, wenn ein Haushalt mehrere Verträge hat.
+     *
+     * @return array<int, string>
+     */
+    private function vertragsNummern(Season $season, int $year, int $month): array
     {
-        $kopf = ['Nachname', 'Vorname', 'Haushalt Nachname', 'Haushalt Vorname', 'Gruppe',
+        $je = [];
+        foreach ((new LinearExport)->vorschau($season, $year, $month)['zeilen'] as $z) {
+            $je[$z['user']->id] = (string) $z['VertragNr'];
+        }
+
+        return $je;
+    }
+
+    /** @param  array<int, string>  $vertraege  User-ID => Linear-Vertragsnummer */
+    private function exportTabelle(array $report, array $vertraege = []): array
+    {
+        $kopf = ['Nachname', 'Vorname', 'Haushalt Nachname', 'Haushalt Vorname', 'Vertrag (Linear)', 'Gruppe',
             'Menü (€)', 'Menü Anzahl', 'OGS (€)', 'OGS Tage',
             'Spontan (€)', 'Spontan Anzahl', 'No-Shows',
             'Summe (€)', 'Bezahlt'];
@@ -310,7 +328,7 @@ class ReportController
                 [$vorname, $nachname] = self::namensteile((string) $m['user']->name);
                 [$hhVorname, $hhNachname] = self::namensteile((string) $hh['name']);
                 $zeilen[] = [
-                    $nachname, $vorname, $hhNachname, $hhVorname, $m['group'],
+                    $nachname, $vorname, $hhNachname, $hhVorname, $vertraege[$m['user']->id] ?? '', $m['group'],
                     (float) $l['menu_total'], (int) $l['menu_count'],
                     (float) $l['ogs_total'], (int) $l['ogs_days'],
                     (float) $l['spontan_total'], (int) $l['spontan_count'],
