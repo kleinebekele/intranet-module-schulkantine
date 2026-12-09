@@ -6,7 +6,10 @@
     $hinweis = $daten['hinweis'];
     $hatFolgende = collect($daten['monate'])->contains('zukunft', true);
 @endphp
-<div x-data="{ folgende: false, dialog: null }" class="space-y-3">
+{{-- ?monat=JJJJ-MM (z. B. aus der Kosten-Kachel beim Bestellen) öffnet gleich die Einzelposten dieses Monats. --}}
+<div x-data="{ folgende: false, dialog: null }"
+     x-init="(() => { const m = new URLSearchParams(location.search).get('monat'); if (m && @js(array_column($daten['monate'], 'wert')).includes(m)) dialog = @js($sid.'-') + m; })()"
+     class="space-y-3">
     @if ($hatFolgende)
         <label class="flex items-center gap-2 text-sm text-gray-600">
             <input type="checkbox" x-model="folgende" class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">

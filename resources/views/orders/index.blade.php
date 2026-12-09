@@ -32,10 +32,14 @@
                         </div>
                     </div>
                 @endif
-                <div class="rounded-lg border border-indigo-100 bg-indigo-50 px-4 py-1.5 text-right">
+                {{-- Ganze Kachel führt zur Abrechnung und öffnet dort die Einzelposten dieses Monats. --}}
+                <a href="{{ route('module.schulkantine.abrechnung.index', ['monat' => $monthStart->format('Y-m')]) }}"
+                   title="Abrechnung {{ $monthStart->isoFormat('MMMM YYYY') }} mit allen Einzelposten öffnen"
+                   class="block rounded-lg border border-indigo-100 bg-indigo-50 px-4 py-1.5 text-right transition hover:border-indigo-300 hover:bg-indigo-100">
                     <div class="text-[11px] uppercase tracking-wide text-indigo-400">Kosten im {{ $monthStart->isoFormat('MMMM YYYY') }}</div>
                     <div class="text-lg font-bold text-indigo-700" id="month-total">{{ $money($monthTotal) }}</div>
-                </div>
+                    <div class="text-[11px] font-medium text-indigo-500 underline decoration-dotted underline-offset-2">zur Abrechnung →</div>
+                </a>
                 </div>
             @endif
         </div>

@@ -13,6 +13,7 @@ use Intranet\Modules\Schulkantine\Models\CustomerGroup;
 use Intranet\Modules\Schulkantine\Models\Menu;
 use Intranet\Modules\Schulkantine\Models\Order;
 use Intranet\Modules\Schulkantine\Models\Season;
+use Intranet\Modules\Schulkantine\Models\Serving;
 use Intranet\Modules\Schulkantine\Models\Subscription;
 use Intranet\Modules\Schulkantine\Support\DeadlineService;
 use Intranet\Modules\Schulkantine\Support\Essensvertrag;
@@ -279,7 +280,20 @@ class OrderController
             }
         }
 
-        // Haushalts-Gesamtwert (oben rechts) = Summe aller Personen (inkl. OGS).
+        // Spontan Ausgegebenes (Extras, Nachschlag, Snacks) – wie in der Abrechnung
+        // (BillingService): Preis-Snapshot der spontanen Ausgabe-Zeilen des Monats.
+        $spontan = Serving::where('season_id', $season->id)
+            ->where('spontaneous', true)
+            ->whereIn('user_id', $eaterIds)
+            ->whereBetween('date', [$monthStart->toDateString(), $monthEnd->toDateString()])
+            ->selectRaw('user_id, SUM(price_snapshot) as total')
+            ->groupBy('user_id')
+            ->pluck('total', 'user_id');
+        foreach ($spontan as $uid => $summe) {
+            $monthByUser[$uid] = ($monthByUser[$uid] ?? 0) + (float) $summe;
+        }
+
+        // Haushalts-Gesamtwert (oben rechts) = Summe aller Personen (inkl. OGS und spontan).
         $monthTotal = array_sum($monthByUser);
 
         // Kosten der ANGEZEIGTEN Woche je Person (Esser-Kopf): Bestellungen der
