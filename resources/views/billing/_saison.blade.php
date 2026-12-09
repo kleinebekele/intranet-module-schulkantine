@@ -123,6 +123,17 @@
                             @include('schulkantine::billing._posten', ['z' => $mo['zellen'][$u->id]])
                         </div>
                     @endforeach
+                    {{-- Weiter zur ganzen Abrechnung (alle Monate) – schließt die Einzelposten. --}}
+                    <div class="mt-4 flex flex-wrap items-center justify-end gap-3 border-t border-gray-100 pt-3">
+                        @if ($mo['gesamt'] !== null && $mo['abgeschlossen'] && ! $mo['nurAlt'])
+                            <a href="{{ route('module.schulkantine.abrechnung.pdf', ['monat' => $mo['wert']]) }}"
+                               class="inline-flex items-center gap-1 text-sm font-medium text-indigo-600 hover:text-indigo-800">
+                                <x-module-icon name="download" class="text-base" /> PDF {{ $mo['label'] }}
+                            </a>
+                        @endif
+                        <a href="{{ route('module.schulkantine.abrechnung.index') }}"
+                           class="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700">Zur Abrechnung (alle Monate)</a>
+                    </div>
                 </div>
             </div>
         @endforeach
