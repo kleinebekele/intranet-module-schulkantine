@@ -10,8 +10,9 @@ use Intranet\Modules\Schulkantine\Models\Season;
 use Intranet\Modules\Schulkantine\Support\SpeiseplanWoche;
 
 /**
- * Öffentlicher Speiseplan für die Schul-Homepage: Liste (JSON), PDF je KW und das
- * Einbinde-Script. Ohne Anmeldung – enthält nur freigegebene Wochen und Gerichte.
+ * Speiseplan für die Schul-Homepage: Liste (JSON) und PDF je KW. Abgeholt vom
+ * Joomla-Server mit Schlüssel (Middleware HomepageSchluessel), die Anmeldung prüft die
+ * Homepage. Enthält nur freigegebene Wochen und Gerichte.
  */
 class SpeiseplanController
 {
@@ -42,9 +43,7 @@ class SpeiseplanController
             }
         }
 
-        return response()->json(['wochen' => $wochen])
-            ->header('Access-Control-Allow-Origin', '*')
-            ->header('Cache-Control', 'public, max-age=300');
+        return response()->json(['wochen' => $wochen]);
     }
 
     public function pdf(Request $request, int $jahr, int $kw)
@@ -71,13 +70,5 @@ class SpeiseplanController
         $name = SpeiseplanWoche::dateiname($montag);
 
         return $request->boolean('download') ? $pdf->download($name) : $pdf->stream($name);
-    }
-
-    public function script()
-    {
-        return response(file_get_contents(__DIR__.'/../../../resources/js/speiseplan-homepage.js'), 200, [
-            'Content-Type' => 'application/javascript; charset=UTF-8',
-            'Cache-Control' => 'public, max-age=300',
-        ]);
     }
 }

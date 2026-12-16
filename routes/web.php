@@ -20,6 +20,7 @@ use Intranet\Modules\Schulkantine\Http\Controllers\SeasonController;
 use Intranet\Modules\Schulkantine\Http\Controllers\ServingController;
 use Intranet\Modules\Schulkantine\Http\Controllers\SonderkostController;
 use Intranet\Modules\Schulkantine\Http\Controllers\SpeiseplanController;
+use Intranet\Modules\Schulkantine\Http\Middleware\HomepageSchluessel;
 use Intranet\Modules\Schulkantine\Http\Controllers\AlsPersonController;
 use Intranet\Modules\Schulkantine\Http\Middleware\AlsPerson;
 use Intranet\Modules\Schulkantine\Http\Middleware\NurSchulnetz;
@@ -241,14 +242,14 @@ Route::middleware(['web', NurSchulnetz::class])
     });
 
 /*
- | Öffentlicher Speiseplan für die Schul-Homepage (Liste, PDF je KW, Einbinde-Script).
- | Ohne Anmeldung und ohne Session; zeigt nur freigegebene Wochen und Gerichte.
+ | Speiseplan für die Schul-Homepage (Liste, PDF je KW). Ohne Session; nur mit dem
+ | Schlüssel aus Verwaltung → Homepage. Alle Aufrufe kommen vom Joomla-Server, daher
+ | die weite Drossel.
 */
-Route::middleware('throttle:120,1')
+Route::middleware(['throttle:600,1', HomepageSchluessel::class])
     ->prefix('mensa-speiseplan')
     ->name('kantine.speiseplan.')
     ->group(function () {
-        Route::get('einbinden', [SpeiseplanController::class, 'script'])->name('script');
         Route::get('liste', [SpeiseplanController::class, 'liste'])->name('liste');
         Route::get('{jahr}/{kw}', [SpeiseplanController::class, 'pdf'])->whereNumber('jahr')->whereNumber('kw')->name('pdf');
     });
