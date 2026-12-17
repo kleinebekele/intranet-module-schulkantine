@@ -1753,7 +1753,7 @@ class ServingController
             'week' => $this->terminalWeek($season, $date),
             'simChips' => $simChips,
             // Link auf die Auswertung je Person nur zeigen, wenn er auch aufginge.
-            'darfAuswertung' => app(\App\Modules\Support\Modulzugriff::class)->darfRoute('module.schulkantine.reports.show', $user),
+            'darfAuswertung' => app(\App\Modules\Support\Modulzugriff::class)->darfRoute('module.schulkantine.reports.show', Access::verwalter($user)),
             'openDates' => $this->seasonOpenDates($season),
             'today' => Carbon::today()->toDateString(),
         ]);
@@ -1797,7 +1797,7 @@ class ServingController
             'istZukunft' => $date->gt(Carbon::today()),
             'woche' => $this->ogsWoche($season, $date),
             // Abo-Text als Link zum Abo-Dialog – nur mit Verwaltungsrecht am Menüpunkt.
-            'darfAbo' => app(\App\Modules\Support\Modulzugriff::class)->darfRoute('module.schulkantine.ogs-ausgabe.abo', $request->user()),
+            'darfAbo' => app(\App\Modules\Support\Modulzugriff::class)->darfRoute('module.schulkantine.ogs-ausgabe.abo', Access::verwalter($request->user())),
             'wochentage' => collect($season->opening_weekdays ?: [1, 2, 3, 4, 5])->map(fn ($d) => (int) $d)->sort()
                 ->mapWithKeys(fn ($d) => [$d => ['', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][$d]])->all(),
         ]);

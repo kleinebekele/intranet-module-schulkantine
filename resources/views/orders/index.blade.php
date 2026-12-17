@@ -11,6 +11,16 @@
             </div>
             @if ($season)
                 <div class="flex flex-wrap items-stretch gap-3">
+                {{-- Wer „Als Person handeln" darf, ändert auch die eigenen Bestellungen ohne Frist (Balken + Audit wie dort). --}}
+                @if (! \Intranet\Modules\Schulkantine\Http\Middleware\AlsPerson::person() && \Intranet\Modules\Schulkantine\Http\Middleware\AlsPerson::darf(auth()->user()))
+                    <form method="POST" action="{{ route('module.schulkantine.eaters.als', auth()->user()) }}" class="flex">
+                        @csrf
+                        <button type="submit" title="Auch nach Ablauf der Frist bestellen und abbestellen – gilt, bis du es beendest"
+                                class="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-1.5 text-sm font-semibold text-gray-700 hover:border-red-200 hover:bg-red-50 hover:text-red-700">
+                            <x-module-icon name="edit" class="text-base" /> Ohne Frist ändern
+                        </button>
+                    </form>
+                @endif
                 {{-- Allergien pflegt die Verwaltung: Kachel mit dem Hinweis aus den Saison-Einstellungen. --}}
                 @if (! $season->daten_selbst && trim((string) $season->allergie_hinweis) !== '')
                     <div x-data="{ offen: false }">

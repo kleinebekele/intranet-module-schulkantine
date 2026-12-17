@@ -13,14 +13,15 @@ class AlsPersonController
     public function start(Request $request, User $user)
     {
         abort_unless(AlsPerson::darf($request->user()), 403, 'Nur die Mensa-Verwaltung darf als andere Person handeln.');
-        abort_if($user->is($request->user()), 422, 'Das bist du selbst.');
-        abort_unless(AlsPerson::zielErlaubt($user), 403, 'Als Administratoren oder Mensa-Personal (Verwaltungsrechte) kann man nicht handeln.');
+        abort_unless(AlsPerson::zielErlaubt($request->user(), $user), 403, 'Diese Person kann ihre Bestellungen selbst ohne Frist ändern.');
 
         $request->session()->put(AlsPerson::SITZUNG, $user->id);
         Audit::schreiben('kantine.als_person_start', "Handelt in der Mensa als {$user->name}", betroffener: $user);
 
         return redirect()->route('module.schulkantine.orders.index')
-            ->with('status', "Du handelst jetzt als {$user->name}. Alles, was du in der Mensa einstellst, gilt für diese Person.");
+            ->with('status', $user->is($request->user())
+                ? 'Du änderst jetzt für dich selbst ohne Bestell- und Abbestellfrist.'
+                : "Du handelst jetzt als {$user->name}. Alles, was du in der Mensa einstellst, gilt für diese Person.");
     }
 
     public function ende(Request $request)
@@ -29,6 +30,11 @@ class AlsPersonController
         $request->session()->forget(AlsPerson::SITZUNG);
         if ($person) {
             Audit::schreiben('kantine.als_person_ende', "Handelt nicht mehr als {$person->name}", betroffener: $person);
+        }
+
+        if ($person?->is($request->user())) {
+            return redirect()->route('module.schulkantine.orders.index')
+                ->with('status', 'Für dich gelten wieder die normalen Bestell- und Abbestellfristen.');
         }
 
         return redirect()->route('module.schulkantine.eaters.index')

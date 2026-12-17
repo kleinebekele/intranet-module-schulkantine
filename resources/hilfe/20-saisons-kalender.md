@@ -81,13 +81,16 @@ Ferien-Werktag.
 Ein Feiertag, der als „Ferien" eingetragen ist, zählt deshalb als Werktag. Der Import legt
 Feiertage in den Ferien als Feiertag an; nach dem Update einmal neu importieren.
 
-## Nachträglich ändern (Admin)
+## Nachträglich ändern
 
 rollen: admin
 
-Wer als Admin **als Person handelt** (Teilnehmer → „Als Person handeln"), ist an keine Frist
-gebunden: Bestellen und Abbestellen gehen jederzeit, auch für vergangene Tage. Die Tage
-zeigen dann „Frist vorbei · als Admin änderbar". Gesperrt bleibt nur ein Monat, der für
+Wer Teilnehmer verwalten darf und **als Person handelt** (Teilnehmer → „Als Person handeln"),
+ist an keine Frist gebunden. Für dich selbst geht das mit **„Ohne Frist ändern"**
+(oben auf „Essen bestellen" oder in deiner Zeile unter Teilnehmer). Wer das Recht selbst hat,
+ist für andere nicht wählbar.
+
+Bestellen und Abbestellen gehen dann jederzeit, auch für vergangene Tage. Die Tage zeigen „Frist vorbei · über „Handeln als“ änderbar". Gesperrt bleibt nur ein Monat, der für
 den Esser schon an Linear abgerechnet ist.
 
 Ein OGS-Abo ändert auch der Admin höchstens ab heute, nie rückwirkend. Was davor liegt,

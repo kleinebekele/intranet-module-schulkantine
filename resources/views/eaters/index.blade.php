@@ -51,19 +51,26 @@
             und ist hier reine Anzeige.
         </div>
 
-        {{-- Filterleiste --}}
+        {{-- Filterleiste: sucht ab 3 Zeichen nach kurzer Tipppause von selbst (wie bei den Gerichten). --}}
         <form method="GET" action="{{ route('module.schulkantine.eaters.index') }}"
-              class="mb-4 flex flex-wrap items-end gap-3">
+              class="mb-4 flex flex-wrap items-end gap-3"
+              x-data="{
+                  timer: null,
+                  {{-- Geleertes Feld schickt auch ab – das ist das Zurücksetzen. --}}
+                  suchen(form, wert) {
+                      clearTimeout(this.timer);
+                      if (wert.trim().length > 0 && wert.trim().length < 3) return;
+                      this.timer = setTimeout(() => form.requestSubmit(), 400);
+                  },
+              }">
             <div class="min-w-[12rem] flex-1">
-                <label for="search" class="block text-xs font-medium text-gray-500">Suche (Name, E-Mail oder Info)</label>
+                <label for="search" class="block text-xs font-medium text-gray-500">Suche (Name, E-Mail oder Info – sucht ab 3 Zeichen von selbst)</label>
                 <input id="search" name="search" type="text" value="{{ $search }}"
                        placeholder="z. B. Müller oder Klasse 5"
+                       @input="suchen($el.form, $el.value)"
+                       x-init="if ($el.value) { $el.focus(); $el.setSelectionRange($el.value.length, $el.value.length); }"
                        class="mt-1 block w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
             </div>
-            <button type="submit"
-                    class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">
-                <x-module-icon name="search" class="text-base" /> Filtern
-            </button>
             @if ($search !== '')
                 <a href="{{ route('module.schulkantine.eaters.index') }}" class="px-2 py-2 text-sm text-gray-500 hover:text-gray-700">Zurücksetzen</a>
             @endif
@@ -167,16 +174,24 @@
                                     </td>
                                     <td class="whitespace-nowrap px-3 py-2 text-right">
                                         @darfRoute('module.schulkantine.eaters.als')
-                                        @unless ($user->is(auth()->user()) || ! \Intranet\Modules\Schulkantine\Http\Middleware\AlsPerson::zielErlaubt($user))
+                                        @php
+                                            $echt = \Intranet\Modules\Schulkantine\Support\Access::verwalter(auth()->user());
+                                            $ichSelbst = $user->is($echt);
+                                        @endphp
+                                        @if (\Intranet\Modules\Schulkantine\Http\Middleware\AlsPerson::zielErlaubt($echt, $user))
                                         <form method="POST" action="{{ route('module.schulkantine.eaters.als', $user) }}" class="inline"
-                                              onsubmit="return confirm(@js('Als '.$user->name.' handeln? Bis du es beendest, gilt alles, was du in der Mensa einstellst, für diese Person.'))">
+                                              data-bestaetigen="{{ $ichSelbst
+                                                  ? 'Für dich selbst ohne Frist bestellen und abbestellen? Das gilt, bis du es beendest.'
+                                                  : 'Als '.$user->name.' handeln? Bis du es beendest, gilt alles, was du in der Mensa einstellst, für diese Person.' }}"
+                                              data-titel="{{ $ichSelbst ? 'Ohne Frist ändern' : 'Als Person handeln' }}"
+                                              data-knopf="{{ $ichSelbst ? 'Starten' : 'Als Person handeln' }}">
                                             @csrf
-                                            <button type="submit" title="Als {{ $user->name }} handeln"
+                                            <button type="submit" title="{{ $ichSelbst ? 'Für mich selbst ohne Frist bestellen und abbestellen' : 'Als '.$user->name.' handeln' }}"
                                                     class="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-gray-200 px-2 py-1 text-xs font-medium text-gray-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700">
-                                                <x-module-icon name="user" class="text-sm" /> Als Person handeln
+                                                <x-module-icon name="user" class="text-sm" /> {{ $ichSelbst ? 'Ohne Frist ändern' : 'Als Person handeln' }}
                                             </button>
                                         </form>
-                                        @endunless
+                                        @endif
                                         @enddarfRoute
                                         @darfRoute('module.schulkantine.eaters.edit')
                                         <a href="{{ route('module.schulkantine.eaters.edit', $search !== '' ? ['user' => $user, 'search' => $search] : $user) }}" title="Teilnehmer bearbeiten"

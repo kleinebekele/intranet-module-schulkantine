@@ -47,7 +47,10 @@ class SchulkantineServiceProvider extends ModuleServiceProvider
             }
             $person = \Intranet\Modules\Schulkantine\Http\Middleware\AlsPerson::person();
 
-            return $person ? view('schulkantine::als-person-banner', ['person' => $person]) : null;
+            return $person ? view('schulkantine::als-person-banner', [
+                'person' => $person,
+                'selbst' => $person->is(\Intranet\Modules\Schulkantine\Support\Access::verwalter($user)),
+            ]) : null;
         });
         \App\Support\Audit::benennen([
             'kantine.als_person_start' => 'Mensa: als Person handeln – Beginn',

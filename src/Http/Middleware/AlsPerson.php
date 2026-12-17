@@ -2,15 +2,12 @@
 
 namespace Intranet\Modules\Schulkantine\Http\Middleware;
 
-use App\Models\Module;
 use App\Models\User;
-use App\Modules\Support\ModuleRegistry;
 use App\Modules\Support\Modulzugriff;
 use App\Support\Audit;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Intranet\Modules\Schulkantine\Models\CustomerGroup;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -20,6 +17,10 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * - Nur auf den Routen dieses Moduls (die Modul-Zugriffsprüfung des Cores lief
  *   davor noch mit dem echten Konto). Außerhalb bleibt man man selbst.
+ * - Wählbar ist jeder, der es nicht selbst kann (auch Koch, Ausgabe …), und man selbst –
+ *   dann fallen nur die Fristen weg. Mehr Rechte bekommt man dadurch nicht: Verwaltungsrechte zählen immer
+ *   vom echten Konto. Darum im Modul nie $user->isAdmin() o. Ä. direkt fragen,
+ *   sondern über {@see \Intranet\Modules\Schulkantine\Support\Access}.
  * - Wer es nicht (mehr) darf, verliert die Auswahl stillschweigend.
  * - Jede Änderung (alles außer GET) landet im Audit-Log: Akteur = echtes Konto,
  *   Betroffener = die Person. Die Erfolgsmeldung nennt die Person.
@@ -31,16 +32,8 @@ class AlsPerson
     /** Request-Attribut mit dem echten Konto (für Verwaltungsrechte, siehe Access::verwalter()). */
     public const ECHTER_USER = 'kantine_echter_user';
 
-    /**
-     * Menüpunkte zur Selbstbedienung. Rechte auf jedem ANDEREN Menüpunkt gelten
-     * als Mensa-Verwaltung – auch auf künftigen, solange sie hier fehlen.
-     */
-    private const SELBSTBEDIENUNG = ['orders', 'abrechnung', 'sonderkost', 'ratings', 'reports'];
-
     /** Darf hier nie umgeschaltet werden: der Ausstieg selbst. */
     private const OHNE = ['module.schulkantine.als.ende', 'module.schulkantine.eaters.als'];
-
-    public function __construct(private Modulzugriff $zugriff) {}
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -52,7 +45,7 @@ class AlsPerson
 
         $ziel = User::find($id);
         // Bei jeder Anfrage neu prüfen: Rechte bzw. Rollen können sich seit dem Start geändert haben.
-        if (! $ziel || ! self::darf($echt) || ! self::zielErlaubt($ziel)) {
+        if (! $ziel || ! self::darf($echt) || ! self::zielErlaubt($echt, $ziel)) {
             $request->session()->forget(self::SITZUNG);
 
             return $next($request);
@@ -98,53 +91,12 @@ class AlsPerson
     }
 
     /**
-     * Darf man als diese Person handeln? Nur als „normale" Teilnehmer: nicht als
-     * Admin und nicht als jemand mit Mensa-Verwaltungsrechten – sonst ließe
-     * sich über die Person mehr tun als mit dem eigenen Konto. Verwaltung heißt:
-     * eine Rolle aus dem Modul-Manifest, die keine Kundengruppe ist (Koch,
-     * Kellner, OGS-Betreuer …), oder irgendeine Stufe auf einem Menüpunkt
-     * außerhalb der Selbstbedienung (Rollen am Menüpunkt, Verwaltung → Module).
+     * Für sich selbst immer, sonst nur für Personen, die „Als Person handeln" nicht
+     * selbst dürfen – die ändern ihre Bestellungen mit „Ohne Frist ändern" selbst.
      */
-    public static function zielErlaubt(User $ziel): bool
+    public static function zielErlaubt(User $echt, User $ziel): bool
     {
-        if ($ziel->isAdmin()) {
-            return false;
-        }
-
-        // Über die (in Listen vorab geladene) roles-Beziehung statt je Ziel eine
-        // Abfrage – die Teilnehmerliste prüft das für jede Zeile.
-        [$rollen, $menuepunkte] = self::verwaltung();
-        if ($ziel->roles->pluck('role_id')->intersect($rollen)->isNotEmpty()) {
-            return false;
-        }
-
-        return ! $menuepunkte->contains(fn ($item) => $item->stufeFuer($ziel) !== null);
-    }
-
-    /**
-     * Verwaltungsrollen (Manifest ohne Kundengruppen) und Verwaltungs-Menüpunkte
-     * samt Rollen – je Anfrage einmal geladen (im Request abgelegt).
-     *
-     * @return array{0: \Illuminate\Support\Collection<int, string>, 1: \Illuminate\Support\Collection<int, \App\Models\ModuleMenuItem>}
-     */
-    private static function verwaltung(): array
-    {
-        $request = request();
-        if ($geladen = $request->attributes->get('kantine.als_verwaltung')) {
-            return $geladen;
-        }
-
-        $rollen = collect(app(ModuleRegistry::class)->manifest('schulkantine')?->rollen ?? [])
-            ->map(fn ($r) => $r->roleId)
-            ->diff(CustomerGroup::ROLE_PRIORITY)
-            ->values();
-        $menuepunkte = (Module::query()->with('menuItems.roles')->where('key', 'schulkantine')->first()?->menuItems ?? collect())
-            ->reject(fn ($item) => in_array($item->key, self::SELBSTBEDIENUNG, true))
-            ->values();
-
-        $request->attributes->set('kantine.als_verwaltung', $geladen = [$rollen, $menuepunkte]);
-
-        return $geladen;
+        return $ziel->is($echt) || ! self::darf($ziel);
     }
 
     /** Die gerade gewählte Person (für Banner), sonst null. */

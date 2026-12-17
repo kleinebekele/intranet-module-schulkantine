@@ -208,7 +208,7 @@ class RatingController
 
         $eater = $serving->user;
         $allowed = $viewer && (
-            $viewer->isAdmin()
+            Access::istAdmin($viewer)
             || $viewer->id === $eater->id
             || $viewer->children()->whereKey($eater->id)->exists()
         );

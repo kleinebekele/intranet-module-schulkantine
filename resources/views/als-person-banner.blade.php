@@ -3,12 +3,16 @@
 <div id="kantine-als-person" class="fixed inset-x-0 top-16 z-40 border-b-4 border-red-900 bg-red-600 text-white shadow-lg">
     <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-6 lg:pl-72">
         <div class="text-base font-extrabold uppercase tracking-wide sm:text-lg">
-            ⚠️ Du handelst gerade als {{ $person->name }}
-            <span class="ml-2 text-sm font-semibold normal-case tracking-normal text-red-100">– alles, was du hier einstellst, gilt für diese Person</span>
+            @if ($selbst)
+                ⚠️ Du änderst gerade für dich selbst ohne Frist
+            @else
+                ⚠️ Du handelst gerade als {{ $person->name }}
+                <span class="ml-2 text-sm font-semibold normal-case tracking-normal text-red-100">– alles, was du hier einstellst, gilt für diese Person</span>
+            @endif
         </div>
         <form method="POST" action="{{ route('module.schulkantine.als.ende') }}" data-als-person-ende>
             @csrf
-            <button type="submit" class="rounded-lg bg-white px-3 py-1.5 text-sm font-bold text-red-700 hover:bg-red-50">Beenden – wieder ich selbst</button>
+            <button type="submit" class="rounded-lg bg-white px-3 py-1.5 text-sm font-bold text-red-700 hover:bg-red-50">{{ $selbst ? 'Beenden' : 'Beenden – wieder ich selbst' }}</button>
         </form>
     </div>
 </div>
@@ -18,6 +22,7 @@
     /* Die feste Seitenleiste des Cores beginnt sonst unter dem Balken. */
     .fixed.top-16.w-64 { top: 7rem !important; }
 </style>
+@unless ($selbst)
 <script>
         (function () {
             const name = @js($person->name);
@@ -59,3 +64,4 @@
             }
         })();
     </script>
+@endunless
